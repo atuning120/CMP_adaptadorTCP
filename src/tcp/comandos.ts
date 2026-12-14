@@ -7,6 +7,9 @@
  * 10 min de inactividad), y escribir en una conexión muerta pierde el comando sin error. Por eso se envía por la
  * conexión que mandó la última trama, y solo si fue hace poco; si no, el comando espera la próxima trama del equipo
  * (el LL301 manda heartbeat cada ~5 min).
+ *
+ * Llegan de dos lados: scripts/comando-gps.sh (POST /comandos) y el panel web (el Backend, ver backend/comandosBackend.ts),
+ * que trae su propio id (idBackend) para devolverle lo que pasó: alCambiar avisa cada envío y cada respuesta.
  */
 
 export type EstadoComando = 'en cola' | 'enviado' | 'respondido' | 'sin respuesta' | 'expirado';
@@ -21,6 +24,8 @@ export interface Comando {
   enviado: string | null;
   respondido: string | null;
   respuesta: string | null;
+  // Id del comando en el Backend si vino del panel web; null si vino de POST /comandos
+  idBackend: number | null;
 }
 
 export type EnviarComando = (texto: string, bandera: number) => void;
@@ -40,9 +45,16 @@ export class Comandos {
   private readonly esperando = new Map<number, Array<(comando: Comando) => void>>();
   private siguienteId = 1;
 
-  constructor(private readonly ahora: () => Date = () => new Date()) {}
+  constructor(
+    private readonly ahora: () => Date = () => new Date(),
+    // Se llama cuando un comando pasa a 'enviado' o 'respondido' (con una copia)
+    private readonly alCambiar: (comando: Comando) => void = () => {},
+  ) {}
 
-  encolar(imei: string, texto: string): Comando {
+  encolar(imei: string, texto: string, idBackend: number | null = null): Comando {
+    // El Backend puede volver a entregar uno que ya está aquí (reintento): no se duplica
+    const repetido = idBackend === null ? undefined : this.historial.find((c) => c.idBackend === idBackend);
+    if (repetido) return { ...repetido };
     const comando: Comando = {
       id: this.siguienteId++,
       imei,
@@ -52,6 +64,7 @@ export class Comandos {
       enviado: null,
       respondido: null,
       respuesta: null,
+      idBackend,
     };
     this.historial.push(comando);
     this.recortar();
@@ -80,6 +93,7 @@ export class Comandos {
     comando.estado = 'respondido';
     comando.respondido = this.ahora().toISOString();
     comando.respuesta = texto;
+    this.alCambiar({ ...comando });
     for (const resolver of this.esperando.get(comando.id) ?? []) resolver({ ...comando });
     this.esperando.delete(comando.id);
     return { ...comando };
@@ -133,6 +147,7 @@ export class Comandos {
       conexion.enviar(comando.texto, comando.id);
       comando.estado = 'enviado';
       comando.enviado = this.ahora().toISOString();
+      this.alCambiar({ ...comando });
     }
   }
 

@@ -1,5 +1,6 @@
 import { createApp } from './app.js';
 import { ColaPosiciones } from './backend/colaPosiciones.js';
+import { ComandosBackend } from './backend/comandosBackend.js';
 import { leerConfig } from './config.js';
 import { Comandos } from './tcp/comandos.js';
 import { DispositivosVistos } from './tcp/dispositivosVistos.js';
@@ -11,9 +12,12 @@ const ESPERA_CIERRE_MS = 8_000;
 const config = leerConfig();
 const cola = new ColaPosiciones({ backendUrl: config.backendUrl, apiKey: config.apiKey });
 const dispositivos = new DispositivosVistos();
-const comandos = new Comandos();
+// Los comandos del panel web llegan del Backend, y lo que pasa con ellos vuelve allá
+const comandos = new Comandos(undefined, (comando) => comandosBackend.alCambiar(comando));
+const comandosBackend = new ComandosBackend({ backendUrl: config.backendUrl, apiKey: config.apiKey, comandos });
+comandosBackend.iniciar();
 
-const http = createApp({ cola, dispositivos, inicio: new Date(), comandos, apiKey: config.apiKey }).listen(config.port, () => {
+const http = createApp({ cola, dispositivos, inicio: new Date(), comandos, comandosBackend, apiKey: config.apiKey }).listen(config.port, () => {
   console.log(`Adaptador: HTTP en el puerto ${config.port}`);
 });
 
@@ -35,6 +39,7 @@ const cerrar = async (senal: string) => {
   tcp.close();
   http.close();
   cola.detener();
+  void comandosBackend.detener();
   await Promise.race([cola.enviar(), new Promise((resolve) => setTimeout(resolve, ESPERA_CIERRE_MS))]);
   process.exit(0);
 };

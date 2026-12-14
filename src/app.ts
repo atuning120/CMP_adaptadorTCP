@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import express from 'express';
 import type { RequestHandler } from 'express';
 import type { EstadoCola } from './backend/colaPosiciones.js';
+import type { EstadoComandosBackend } from './backend/comandosBackend.js';
 import { validarComando } from './gt06/comandosPermitidos.js';
 import type { Comandos } from './tcp/comandos.js';
 import type { DispositivoVisto } from './tcp/dispositivosVistos.js';
@@ -17,6 +18,8 @@ export interface DependenciasApp {
   inicio?: Date;
   // Comandos en línea para los GPS; /comandos existe solo si vienen junto con la clave
   comandos?: Comandos;
+  // Los que llegan del panel web por el Backend (long-polling)
+  comandosBackend?: { estado(): EstadoComandosBackend };
   apiKey?: string;
 }
 
@@ -28,7 +31,7 @@ const mismaClave = (recibida: unknown, esperada: string) => {
 };
 
 // Crea la app HTTP sin levantar el servidor, para poder probarla con supertest
-export function createApp({ cola, dispositivos, inicio, comandos, apiKey }: DependenciasApp = {}) {
+export function createApp({ cola, dispositivos, inicio, comandos, comandosBackend, apiKey }: DependenciasApp = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.use(express.json());
@@ -39,6 +42,7 @@ export function createApp({ cola, dispositivos, inicio, comandos, apiKey }: Depe
    * en 127.0.0.1 de la VM (se consulta con az vm run-command), así que esto no queda expuesto a internet.
    * - cola: si posicionesEnCola crece, reintentando sigue en true y ultimoEnvioOk queda atrás, el Backend no recibe.
    * - dispositivos: cuándo se supo por última vez de cada IMEI ('9' + id_maquina para la app móvil).
+   * - comandosBackend: si conectado es false o ultimaConsultaOk queda atrás, los comandos del panel web no llegan.
    */
   app.get('/health', (_req, res) => {
     const estadoCola = cola?.estado();
@@ -48,6 +52,7 @@ export function createApp({ cola, dispositivos, inicio, comandos, apiKey }: Depe
       // También suelta, como antes de que existiera el detalle de la cola
       ...(estadoCola ? { posicionesEnCola: estadoCola.posicionesEnCola, cola: estadoCola } : {}),
       ...(dispositivos ? { dispositivos: dispositivos.lista() } : {}),
+      ...(comandosBackend ? { comandosBackend: comandosBackend.estado() } : {}),
     });
   });
 
