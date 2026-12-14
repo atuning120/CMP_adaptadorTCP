@@ -201,7 +201,17 @@ El puerto 5023 no tiene autenticación, igual que con un GPS real: cualquiera qu
 
 ## Comandos a los GPS (sin SMS)
 
-El LL301 acepta por la conexión TCP los mismos comandos que por SMS (paquete GT06 `0x80`), y responde con un `0x21` con el mismo texto que respondería el SMS. Se mandan desde tu PC (con `az login`):
+El LL301 acepta por la conexión TCP los mismos comandos que por SMS (paquete GT06 `0x80`), y responde con un `0x21` con el mismo texto que respondería el SMS.
+
+### Desde el panel web (lo normal)
+
+El administrador los manda en **Administración → Comandos GPS** del panel web. El Backend los guarda (tabla `COMANDO_GPS`) y el adaptador los pide con long-polling: `GET {BACKEND_URL}/adaptador/comandos/pendientes?esperar=25` queda abierta hasta que haya un comando o pasen 25 s, así que un comando sale al tiro, sin consultar cada pocos segundos y sin abrir puertos en la VM. La primera consulta después de partir lleva `&reinicio=true`, para recuperar los que el adaptador tenía en cola y perdió al reiniciarse. Cada comando entra a la misma cola que los del script, y lo que pasa con él se le informa al Backend (`POST /adaptador/comandos/:id/resultado`, `ENVIADO` / `RESPONDIDO` / `RECHAZADO`), con reintento si no responde (`src/backend/comandosBackend.ts`). En `/health`, `comandosBackend.conectado` y `ultimaConsultaOk` dicen si está llegando al Backend.
+
+La lista de permitidos existe dos veces: aquí (`src/gt06/comandosPermitidos.ts`, la que manda) y en el Backend (`src/modules/gps/application/comandos-permitidos.ts`, para avisar el error al tiro en el panel). Cambiar las dos.
+
+### Desde tu PC (script)
+
+Con `az login`:
 
 ```bash
 ./scripts/comando-gps.sh 864032050668829 'PARAM#'             # consultar la configuración
@@ -242,7 +252,8 @@ src/
 │   └── dispositivosVistos.ts # Últimos dispositivos vistos (/health)
 └── backend/
     ├── posicion.ts           # Contrato con el Backend (POST /tracking/posiciones)
-    └── colaPosiciones.ts     # Cola en memoria, envío en lotes y reintentos
+    ├── colaPosiciones.ts     # Cola en memoria, envío en lotes y reintentos
+    └── comandosBackend.ts    # Comandos del panel web: long-polling al Backend y aviso de sus resultados
 scripts/
 ├── simular-dispositivo.ts    # pnpm simular
 └── comando-gps.sh            # Manda un comando a un GPS (az vm run-command)
