@@ -40,10 +40,10 @@ jobs:
       - name: Instalar dependencias
         run: pnpm install --frozen-lockfile
 
-      # Los .env tienen la configuración de cada entorno y no deben subirse (example.env sí)
+      # Los .env tienen la configuración de cada entorno y no deben subirse (.env.example sí)
       - name: Sin archivos .env versionados
         run: |
-          if git ls-files | grep -E '(^|/)\.env($|\.)'; then
+          if git ls-files | grep -E '(^|/)\.env($|\.)' | grep -vE '(^|/)\.env\.example$'; then
             echo "::error::Hay archivos .env versionados. Quítalos con 'git rm --cached' (están en .gitignore)."
             exit 1
           fi
