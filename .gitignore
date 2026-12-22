@@ -25,5 +25,7 @@ pnpm-debug.log*
 # graphify
 graphify-out/
 
-# Claude Code (configuración personal)
-.claude/settings.local.json
+
+# Claude Code: configuración local, no se sube al repositorio
+.claude/
+!.env.example
